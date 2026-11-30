@@ -21,3 +21,7 @@
 /references/cad_raw/*.STEP
 /references/cad_raw/*.STP
 /references/cad_raw/retired/
+
+# Python packaging output.
+/build/
+/dist/

@@ -1,4 +1,4 @@
-"""Numerical downward optical-flow/range/compass sensors, without GPS or EV.
+"""Numerical downward optical-flow/range sensors with optional compass, without GPS or EV.
 
 Physics state is confined to sensor production. This is an engineering sensor
 model, not measured MTF-02P performance or an image-derived optical-flow claim.
@@ -12,16 +12,21 @@ from .bridge import SensorProducer
 
 
 class FlowSensorProducer(SensorProducer):
-    def __init__(self,plant,seed=170017):
-        super().__init__(plant,seed)
+    def __init__(self,plant,seed=170017,*,magnetometer=True,minimum_range_m=.01,range_bounds_m=None):
+        super().__init__(plant,seed,range_bounds_m=range_bounds_m)
+        if type(magnetometer) is not bool:
+            raise ValueError('Magnetometer selection must be boolean')
+        if not np.isfinite(minimum_range_m) or not 0 < minimum_range_m < 4.:
+            raise ValueError('Optical-flow minimum range must be within (0, 4) metres')
+        self.magnetometer_enabled=magnetometer
         self.last_sample=None;self.interval=0.;self.flow_integral=np.zeros(2)
         self.gyro_integral=np.zeros(3);self.good=True
         self.mag_ned_gauss=np.array([.22,0.,.43])
         self.flow_noise_std_rad_s=.003
-        # This numerical sensor can resolve the 2 cm dock start. Real MTF
-        # close-range validity needs measurement and may need a distinct
-        # attitude-controlled takeoff before flow becomes available.
-        self.minimum_range_m=.01;self.maximum_range_m=4.
+        # The legacy numerical sensor can resolve a 2 cm dock start. An MTF
+        # profile uses the separate 8 cm specification; installed performance
+        # still needs measurement and a qualified near-ground takeoff strategy.
+        self.minimum_range_m=float(minimum_range_m);self.maximum_range_m=4.
         self.maximum_tilt_deg=30.;self.maximum_flow_rad_s=4.
 
     def odometry(self):
@@ -29,6 +34,8 @@ class FlowSensorProducer(SensorProducer):
 
     def hil_sensor(self):
         message=super().hil_sensor()
+        if not self.magnetometer_enabled:
+            return message
         q=np.asarray(self.plant.state()['quaternion'])
         rotation=Rotation.from_quat(q[[1,2,3,0]]).as_matrix()
         field=rotation.T@self.mag_ned_gauss+self.rng.normal(0,.0005,3)
@@ -44,9 +51,17 @@ class FlowSensorProducer(SensorProducer):
         self.last_sample=now
         q=np.asarray(s['quaternion']);r=Rotation.from_quat(q[[1,2,3,0]]).as_matrix()
         v_body=r.T@np.asarray(s['velocity']);gyro=np.asarray(s['imu']['gyro'])
-        height=self.distance_sensor().current_distance*.01
+        range_valid=True
+        if self.range_bounds_m is None:
+            height=self.distance_sensor().current_distance*.01
+        else:
+            # The physical envelope is evaluated before wire quantization:
+            # e.g. 7.99 cm must not become valid flow by rounding to 8 cm.
+            height=self.range_distance_m()
+            range_valid=bool(np.isfinite(height) and self.range_bounds_m[0]<=height<self.range_bounds_m[1])
+            if not range_valid:height=self.range_bounds_m[1]
         slant=height/max(.01,r[2,2])
-        valid=(self.minimum_range_m<=height<self.maximum_range_m
+        valid=(range_valid and self.minimum_range_m<=height<self.maximum_range_m
                and r[2,2]>=np.cos(np.deg2rad(self.maximum_tilt_deg)))
         # EKF2 uses negative sensor flow/gyro signs. After gyro compensation,
         # its LOS prediction is (v_body_y/range, -v_body_x/range).

@@ -48,6 +48,72 @@ Current real-aircraft parts and pending measurements are tracked in the
 [real-hardware baseline](docs/REAL_HARDWARE.md). `docs/archive/chatgptre.md` is retained as
 historical conversation context only and is not a current specification.
 
+## Reusable local PX4 SITL transport
+
+`Runtime(..., actuator_recorder=callback)` optionally reports each completed
+motor application interval, including startup zeros. It preserves the existing
+`advance` path and reports decoded normalized controls, original HIL source
+identity/time, simulation interval and host boundaries. It does not reconstruct
+rotor state or infer a clock mapping. Callback errors propagate after application;
+callers own bounded storage and cleanup. Sim's first-flight fixture uses this
+hook for its full applied-command prefix. Rebuild into a new isolated wheel when
+using that fixture; an older installed 0.1.0 wheel lacks the keyword. No new flight
+or hardware qualification follows from the recorder's software tests.
+
+The independent Sim repository can install `rm27-px4-sitl` 0.1.0 and import
+`rm27_px4_sitl.runtime.Runtime`. The wheel packages the existing runtime,
+HIL sensor/actuator bridge, control packet adapters, build verification and
+numerical flow sensor under a separate namespace, with `diagnostic`, `ekf`, `flow`, `mtf` and `combined`
+profiles. It includes no flight mission or target-processing modules and does
+not install the parent `rm27` package. Sim owns scene composition, takeoff/hover
+orchestration and passive camera recording; the existing backend source remains
+owned here. Legacy `rm27.autopilot.px4` imports continue to work.
+
+`flow_no_mag` and `mtf_no_mag` derive the same controller parameters from `flow`
+with no magnetic measurements or fusion (`SYS_HAS_MAG=0`, `EKF2_MAG_TYPE=5`).
+The former retains the diagnostic 1 cm optical-flow minimum. The latter uses
+an 8 cm flow minimum and a separate 2 cm–6 m range envelope, evaluated before
+centimetre quantization. Flow maximum remains a conservative modeled 4 m.
+These are numerical sensor profiles, not measured MTF performance. The ASM2
+COM-mounted ray at rest is about 1.986 cm: the realistic profile cannot establish
+ground optical-flow aiding, so the current position-controlled first-flight
+script refuses to arm. Sensor configuration and the derived parameter profile
+are recorded in `launch.json`. Rebuild the wheel after changing this source;
+an older installed wheel does not acquire new profiles automatically.
+
+`Runtime(..., parameter_overrides={"MC_YAW_P": 1.0,
+"MC_YAW_TQ_CUTOFF": 10.0})` supports the reviewed Sim Ver2 yaw-loop experiment.
+These keys accept the inclusive ranges 0–5 and 0–10 Hz, respectively. The
+additional `EKF2_RNG_CTRL` key accepts **only 0**, for an explicitly declared
+EV-height simulation over changing terrain; other range-fusion settings are
+rejected. Distance-sensor packets still feed the existing land detector.
+All values must be finite numbers, excluding booleans. Runtime copies
+the input and merges it into that run's parameters and `launch.json`. The caller
+must verify every expected parameter readback before arming. Checked-in profiles
+remain unchanged; these overrides describe this simulation plant and are not
+real-aircraft tuning instructions.
+Selecting EV with `EKF2_HGT_REF=3` alone does not disable v1.17.0's default
+conditional range-height aiding. An EV-only experiment must also verify in its
+ULog that EV height fusion remains active and range-height fusion remains off.
+
+Accepted telemetry exposes per-stream `source_timing` with source timestamp,
+clock domain, order and receipt simulation time. Duplicates do not refresh
+accepted state; a reversed source timestamp requires Runtime reconstruction.
+Source-to-receipt age is not inferred across unverified clock domains.
+
+Build the transport wheel from this repository using the same Python environment as Sim:
+
+```bash
+python -m pip wheel . --no-deps --no-build-isolation --wheel-dir artifacts/px4-sitl-wheel
+python -m pip install --no-deps artifacts/px4-sitl-wheel/rm27_px4_sitl-0.1.0-py3-none-any.whl
+PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python -m pytest -q tests/test_px4_backend.py tests/test_px4_flow.py
+```
+
+Dependencies are MuJoCo, NumPy, SciPy and pymavlink 2.4.49; the build needs
+setuptools and wheel. Always supply an explicit `source=` path to a clean,
+built PX4 v1.17.0 checkout at `d6f12ad1c4f70ad3230afd7d86e971421e02fef4`.
+Installing this Python package does not compile or flash firmware.
+
 ## Current integration
 
 - `configs/scene.json`: field revision, named H platform, dock placement and
