@@ -27,10 +27,20 @@ class ActuatorDecoder:
 
 class SensorProducer:
     """Truth is confined to sensor generation. NED/FRD state supplied by plant."""
-    def __init__(self, plant, seed=0):
+    def __init__(self, plant, seed=0, *, range_bounds_m=None):
         self.plant=plant
         self.rng=np.random.default_rng(seed)
         self.seed=seed
+        # None preserves the frozen numerical 1 cm–4 m sensor. Explicit bounds
+        # describe a physical range envelope and reject out-of-range rays before
+        # centimetre quantization, rather than clamping them into valid readings.
+        if range_bounds_m is not None:
+            minimum,maximum=range_bounds_m
+            if not (math.isfinite(minimum) and math.isfinite(maximum)
+                    and 0 < minimum < maximum <= 655.35):
+                raise ValueError('Range bounds must fit the MAVLink centimetre envelope')
+            range_bounds_m=(float(minimum),float(maximum))
+        self.range_bounds_m=range_bounds_m
         # Vehicle geometry is assigned to group 5 by the scene builder.  The
         # mask includes field and dock groups while excluding aircraft bodies
         # that could otherwise occlude the downward ray.
@@ -60,18 +70,14 @@ class SensorProducer:
         return mavlink.MAVLink_odometry_message(max(1,round(s['timestamp']*1e6)),
             mavlink.MAV_FRAME_LOCAL_NED,mavlink.MAV_FRAME_BODY_FRD,*s['position'],q,
             *velocity,*s['imu']['gyro'],covariance,covariance,0,mavlink.MAV_ESTIMATOR_TYPE_VISION,100)
-    def distance_sensor(self):
-        """Downward range in the MAVLink centimetre contract.
-
-        The simulator converts this to metres and publishes a downward-facing
-        range topic for EKF2 and the PX4 land detector.
-        """
+    def range_distance_m(self):
+        """Raw downward scene ray, before sensor validity or wire quantization."""
         # Query the compiled collision scene from the vehicle origin.  A
         # slot-relative height would report a plausible value over empty
         # space and would hide gaps or raised geometry in the scene.
         start=np.asarray(self.plant.data.xpos[self.plant.body],dtype=float)
         geomid=np.array([-1],dtype=np.int32)
-        distance=float(mujoco.mj_ray(
+        return float(mujoco.mj_ray(
             self.plant.model,
             self.plant.data,
             start,
@@ -81,11 +87,25 @@ class SensorProducer:
             int(self.plant.body),
             geomid,
         ))
-        # DISTANCE_SENSOR has no separate no-return flag.  Its configured
-        # maximum is the explicit invalid/no-hit policy for this bridge.
+
+    def distance_sensor(self):
+        """Downward range in the MAVLink centimetre contract.
+
+        The simulator converts this to metres and publishes a downward-facing
+        range topic for EKF2 and the PX4 land detector.
+        """
+        distance=self.range_distance_m()
+        minimum,maximum=self.range_bounds_m or (.01,4.)
+        signal_quality=100
+        if self.range_bounds_m is not None and not (math.isfinite(distance) and minimum <= distance < maximum):
+            # MAVLink quality 1 maps to PX4 quality 0 (invalid); quality 0
+            # would mean unknown. Preserve the maximum-distance no-return code.
+            distance=maximum
+            signal_quality=1
+        # Retain the old numerical profile's no-return and clipping behavior.
         if not math.isfinite(distance) or distance < 0:
-            distance=4.
-        z=float(np.clip(distance,.01,4.))
+            distance=maximum
+        z=float(np.clip(distance,minimum,maximum))
         return mavlink.MAVLink_distance_sensor_message(
-            max(1,round(float(self.plant.data.time)*1e3)),1,400,int(round(np.clip(z, .01, 4.)*100)),
-            mavlink.MAV_DISTANCE_SENSOR_LASER,0,mavlink.MAV_SENSOR_ROTATION_PITCH_270,1,0.,0.,(0.,0.,0.,0.),100)
+            max(1,round(float(self.plant.data.time)*1e3)),round(minimum*100),round(maximum*100),round(z*100),
+            mavlink.MAV_DISTANCE_SENSOR_LASER,0,mavlink.MAV_SENSOR_ROTATION_PITCH_270,1,0.,0.,(0.,0.,0.,0.),signal_quality)

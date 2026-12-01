@@ -1,0 +1,15 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "rm27-px4-sitl"
+version = "0.1.0"
+description = "Local PX4 SITL process, HIL sensors and actuator transport"
+requires-python = ">=3.10"
+dependencies = ["mujoco>=3.2", "numpy>=1.24", "pymavlink==2.4.49", "scipy>=1.10"]
+
+[tool.setuptools]
+packages = ["rm27_px4_sitl"]
+package-dir = {rm27_px4_sitl = "rm27/autopilot/px4"}
+include-package-data = false

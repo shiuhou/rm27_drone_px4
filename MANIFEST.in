@@ -1,0 +1,5 @@
+include configs/px4/diagnostic.json
+include configs/px4/ekf.json
+include configs/px4/flow.json
+include configs/px4/mtf.json
+include configs/px4/combined.json

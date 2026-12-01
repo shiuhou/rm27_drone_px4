@@ -1,5 +1,12 @@
 # Legacy and source-only components
 
+M3C, MaixCAM2/MaixCDK and AXMODEL source, SDK tools, models, calibration,
+deployment commands and results are historical material (2026-11-23).
+Retain their original paths and source locks, including the nested vision
+checkout and [AXMODEL replay record](PX4_GREEN_REPLAY.md). Later author updates
+are not a current development or waiting dependency. Current RK3576 ownership
+is linked from the [PX4 README](../README.md).
+
 The following directories share the RM27 research goal but are not current
 root runtime code:
 
@@ -12,10 +19,8 @@ root runtime code:
   Python guidance interface. Its source commit is recorded in
   `docs/MIGRATION_PROVENANCE.md`; the old checkout has been removed and is not a
   runtime entry.
-- `rm27/perception/vision/maixcam2_dart_vision`: canonical board-side
-  C++/MaixCDK vision checkout. It owns camera capture, green-light/armor
-  recognition and device-side perception tools; root Python code consumes its
-  documented `TargetEstimate` schema.
+- `rm27/perception/vision/maixcam2_dart_vision`: historical C++/MaixCDK vision
+  checkout, with its original perception tools, results and schema provenance.
 - The former `rm_uav_lab_m600/maixcam2_dart` checkout is superseded by the
   canonical nested checkout under `rm27/perception/vision/`; its source commit
   is retained in the provenance table. Do not recreate it as a second vision
@@ -25,7 +30,9 @@ root runtime code:
   assumptions; current root missions use `rm27.autopilot` and
   `rm27.experiments`.
 
-These directories may be removed from the working tree only after the root
+The historical M3C/MaixCAM2/AXMODEL material is retained in place; this
+classification does not authorize deletion or relocation. Other legacy
+directories may be removed from the working tree only after the root
 implementation has a reproducible comparison run and the source commit is
 recorded in `docs/MIGRATION_PROVENANCE.md`. Their historical reports do not
 become current RM27 evidence through migration.

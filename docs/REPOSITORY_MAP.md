@@ -17,7 +17,7 @@ components, source evidence, or generated results.
 | `research/astra/` | Observation-only terminal-guidance research | Astra research | No | Yes, as a whole research package |
 | `research/Darts/` | Simplified dart trajectory and CAD collision-path experiment | Darts research | No | Yes, as a whole research package |
 | `research/se3_radio_starter/` | SE3 controller, MuJoCo and radio-input reproduction package | SE3 research | No | Yes, as a whole research package |
-| `rm27/perception/vision/` | Camera-based perception: M3C/OS04A10 calibration, monocular localization/SLAM, green-light and armor/target recognition | RM27 perception | Contains the `maixcam2_dart_vision` Git submodule | Move only as one perception unit; preserve nested Git history |
+| `rm27/perception/vision/` | Historical M3C/OS04A10 / MaixCAM2 source, calibration and experiment material | RM27 perception | Contains historical `maixcam2_dart_vision` Git submodule | Preserve original source and reproduction paths |
 | `rm27/autopilot/vendor/` | External ArduPilot and Gazebo plugin checkouts used by the root launchers | RM27 autopilot | Yes, Git submodules | Move only with `.gitmodules` and launcher path updates |
 | `rm27/autopilot/baselines/` | Frozen G1 ArduPilot–MuJoCo baseline and its historical evidence | RM27 autopilot | Yes, Git submodule | Keep pinned; do not mix with the current vehicle model |
 | `rm27/simulation/field/` | Pinned upstream battlefield model used by `configs/scene.json` | RM27 simulation | Yes, Git submodule | Move only with scene and asset path updates |
@@ -31,9 +31,11 @@ components, source evidence, or generated results.
 ## Ownership rule
 
 Current RM27 behavior belongs in `rm27/`, `configs/`, `tests/` and `docs/`.
-Research packages remain separate when they are independent studies. The
-M3C/OS04A10, camera-calibration, SLAM and target-recognition work is part of
-`rm27/perception/vision/` because it defines the project's camera sensing path.
+Research packages remain separate when they are independent studies.
+M3C/OS04A10, MaixCAM2/MaixCDK and AXMODEL platform content in
+`rm27/perception/vision/` is historical material (2026-11-23). Current RK3576
+vision ownership is linked from the [PX4 README](../README.md); retain the
+old material for provenance and reproduction.
 `rm27/perception/camera/` documents the producer boundary; it is not a separate
 research project. Third-party source and
 historical results keep their original version boundaries.

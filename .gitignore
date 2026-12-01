@@ -3,6 +3,8 @@
 **/__pycache__/
 **/.pytest_cache/
 **/*.egg-info/
+/build/
+/dist/
 /research/astra/build/
 /research/astra/results/*
 !/research/astra/results/.gitkeep
@@ -21,3 +23,7 @@
 /references/cad_raw/*.STEP
 /references/cad_raw/*.STP
 /references/cad_raw/retired/
+
+# Local work state; formal .agents/docs/ remains versionable.
+/.agents/plans/
+/.agents/runs/
