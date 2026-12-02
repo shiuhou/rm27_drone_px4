@@ -27,8 +27,9 @@ def test_actuator_order_disarm_and_clock():
 
 
 @pytest.mark.parametrize('record_enabled', [False, True])
+@pytest.mark.parametrize('batch_enabled', [False, True])
 def test_runtime_records_every_applied_hil_interval_including_startup_without_changing_steps(
-        tmp_path, monkeypatch, record_enabled):
+        tmp_path, monkeypatch, record_enabled, batch_enabled):
     from types import SimpleNamespace
     import rm27.autopilot.px4.runtime as module
     calls, records = [], []
@@ -38,7 +39,11 @@ def test_runtime_records_every_applied_hil_interval_including_startup_without_ch
         calls.append(list(controls))
         plant.data.time += .001
     plant.step_normalized = step
-    observations = []
+    batches, observations = [], []
+    def batch(controls, steps):
+        batches.append(steps)
+        for _ in range(steps):step(controls)
+    if batch_enabled:plant.step_normalized_batch = batch
     def observed(kind, value):
         observations.append((kind, plant.data.time))
         return value
@@ -62,6 +67,7 @@ def test_runtime_records_every_applied_hil_interval_including_startup_without_ch
     monkeypatch.setattr(module.select, 'select', lambda *args: next(readiness))
     first, second = runtime.step(), runtime.step()
     np.testing.assert_allclose(calls, [[0.]*4]*4 + [[.1, .2, .3, .4]]*4 + [[0.]*4]*4)
+    assert batches == ([4, 4, 4] if batch_enabled else [])
     assert [kind for kind, _ in observations] == ['hil', 'hil', 'range', 'state', 'truth',
                                                 'hil', 'range', 'state', 'truth']
     np.testing.assert_allclose([stamp for _, stamp in observations], [.004] + [.008]*4 + [.012]*4)
@@ -87,7 +93,8 @@ def test_runtime_records_every_applied_hil_interval_including_startup_without_ch
     assert all('truth' not in row and 'state' not in row for row in records)
 
 
-def test_actuator_recorder_failure_propagates_after_one_application_without_retry(tmp_path, monkeypatch):
+@pytest.mark.parametrize('batch_enabled', [False, True])
+def test_actuator_recorder_failure_propagates_after_one_application_without_retry(tmp_path, monkeypatch, batch_enabled):
     from types import SimpleNamespace
     import rm27.autopilot.px4.runtime as module
     plant = SimpleNamespace(model=SimpleNamespace(opt=SimpleNamespace(timestep=.001)),
@@ -100,12 +107,39 @@ def test_actuator_recorder_failure_propagates_after_one_application_without_retr
         assert record['apply_end_sim_s'] == plant.data.time
         raise OSError('injected disk error')
     plant.step_normalized = step
+    if batch_enabled:
+        plant.step_normalized_batch = lambda controls, steps: [step(controls) for _ in range(steps)]
     monkeypatch.setattr(module, 'verify', lambda source: tmp_path)
     runtime = module.Runtime(plant, tmp_path, profile='flow', actuator_recorder=failed_recorder)
     with pytest.raises(OSError, match='injected disk error'):
         runtime._apply_actuators([0.]*4)
     assert plant.data.time == .004 and len(calls) == 4
     assert runtime.actuator_application_count == 1
+
+
+def test_runtime_keeps_fixture_and_per_substep_observers_outside_batch_dispatch():
+    from types import SimpleNamespace
+    from rm27.autopilot.px4.runtime import Runtime
+    calls = []
+    def unexpected_batch(*args):
+        raise AssertionError('Per-substep observer must not use batch dispatch')
+    plant = SimpleNamespace(fixture=False, step_normalized=lambda controls: calls.append('step'),
+                            step_normalized_batch=unexpected_batch)
+    runtime = Runtime.__new__(Runtime)
+    runtime.plant, runtime.substeps = plant, 4
+    runtime.advance([0.]*4)
+    assert calls == ['step'] * 2
+    del plant.fixture
+    class ObserverRuntime(Runtime):
+        def advance(self, controls):
+            for _ in range(self.substeps):
+                self.plant.step_normalized(controls)
+                calls.append('observe')
+    observer = ObserverRuntime.__new__(ObserverRuntime)
+    observer.plant, observer.substeps, observer.actuator_recorder = plant, 4, None
+    calls.clear()
+    observer._apply_actuators([0.]*4)
+    assert calls == ['step', 'observe'] * 4
 
 
 def test_150g_profile_inertia_and_force():

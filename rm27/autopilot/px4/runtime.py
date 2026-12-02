@@ -318,7 +318,12 @@ class Runtime:
 
     def advance(self, controls):
         # ContactPlant already advances two native 1 ms steps per invocation.
-        steps=2 if hasattr(self.plant,'fixture') else self.substeps
+        if hasattr(self.plant,'fixture'):
+            steps=2
+        else:
+            batch=getattr(self.plant,'step_normalized_batch',None)
+            if batch is not None:return batch(controls,self.substeps)
+            steps=self.substeps
         for _ in range(steps):self.plant.step_normalized(controls)
 
     def close(self):

@@ -1,5 +1,8 @@
 # RM27 快速啟動
 
+現行機載平台為 RK3576。M3C、MaixCAM2／MaixCDK、AXMODEL 相關內容均為
+歷史資料（2026-11-23）；原模型、命令與結果保留供查證，不作目前開發或等待依賴。
+
 目前主線：PX4單機低速完整仿真鏈路已走通，日常使用下方正式入口。機體定型、激進接觸與多機可靠性仍為後續研究。
 
 ## 每次開機
@@ -44,10 +47,9 @@ python -m rm27 px4-sim replay artifacts/px4-mission-new/flight --output artifact
 [完整建置／操作／日誌說明](docs/PX4_SIMULATION.md)；
 [研究覆蓋與模型替換邊界](docs/PX4_RESEARCH_COVERAGE.md)。
 
-[綠燈 AXMODEL 離線回放](docs/PX4_GREEN_REPLAY.md)提供作者 C++ 核心與實際模型的
-彩色影像回放入口；這一階段尚未接入飛控，連續模型辨識效果仍在研究。
-每次使用新目錄；查看實際`summary.json`，不要只看進程退出码。
-主工作區`rm27_drones`沒有自動套用變更。
+[歷史 MaixCAM2／AXMODEL 離線回放](docs/PX4_GREEN_REPLAY.md)保留原彩色影像實驗、
+失鎖結果與重現命令。現行視覺入口在總倉的 RK3576 Tracking／Onboard，
+不繼續等待此舊平台作者更新，也不把舊模型結果當作 RK3576 驗收。
 
 新版 Ver2 機體（來自主工作區的
 `rm_mjcf/rm27_drone_mjcf/`）已有獨立 PX4 短程試跑記錄：

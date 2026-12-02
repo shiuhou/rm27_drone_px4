@@ -1,5 +1,53 @@
 # RM27 autonomous micro-UAV development
 
+## PDF-aligned current scope (2026-10-30)
+
+Research source: `RM27 无人机组开发文档 (2).pdf`, SHA-256
+`d4526f85248623ada0a7c64e120184c8b6838dae215593ea034ee6e8825c437e`.
+The current research goal is for a UAV to identify a fixed target armor plate
+through vision, then make controlled contact with a designated underside pad at a
+prescribed attitude relative to the plate. The mission includes separation,
+recovery of stable flight and state estimation, and visual reacquisition for
+repeated contact in one sortie.
+As of 2026-11-11, RK3576 is the sole active RM27 onboard platform.
+M3C is retired from development and deployment; its source, data, and validation
+records remain historical references. Platform acceptance requires RK3576 evidence.
+Return-to-dock and precision landing below belong to historical baselines, not the
+new season's mandatory deliverables. Traditional/RL allocation remains a research
+choice. Detailed algorithms/hardware tasks are scheduled separately by the user.
+
+Component responsibility: Firmware interfaces, external-state admission, control
+handover and SITL transport. The 2026-10-30 interface batch below exercised
+ODOMETRY/CTBR packet adapters without starting firmware. Later recorded SITL
+results have their own firmware, plant and source identities; the original
+packet-only scope does not supersede those separately authorized experiments.
+
+Integration source when in the parent checkout: [../../docs/INTEGRATION.md](../../docs/INTEGRATION.md). The local `interface_worker.py` is a JSONL test endpoint; it does not qualify the underlying estimator/controller.
+
+## Local cross-process interface contract
+
+Run `python -u -m interface_worker` from this repository's root using its isolated
+Python environment. Input/output is one JSON object per line; stderr is diagnostic.
+Envelope: `version: 1`, `source: coordinator`, increasing integer `seq`,
+`input_kind: synthetic`, `kind`, and object `payload`. `kind: hello`, payload `{}`
+returns actual loaded source paths and dependency versions. Replies echo kind/seq,
+identify this component, and contain `ok` with payload or typed error. Other input
+provenance labels are intentionally refused by this synthetic acceptance endpoint.
+The application schema below is owned by this repo; JSONL is not the final vehicle bus.
+
+`kind: register` supplies explicit Registration (parent/child frame, clock,
+rotation_ned_parent, translation_ned_parent, rotation_child_frd) and max_age_s.
+`kind: localization` reconstructs the native LocalizationEstimate and runs
+OdometryAdapter using receiver now_ns. `kind: ctbr` supplies action=[N,FLU rad/s×3],
+frame=FLU, units=[N,rad/s], time_ns and maximum_collective_N; PX4Adapter/ForceMapping
+perform FRD conversion and force normalization. Replies contain locally encoded
+and decoded MAVLink ODOMETRY/SET_ATTITUDE_TARGET plus bytes_hex. No UART/network
+output or firmware starts. Simulation admission is restricted to the explicitly
+registered mujoco_simulation clock, with flight_qualified=false. Missing mapping,
+unknown scale/time evidence and insufficient localization are refused.
+Dependencies include pymavlink 2.4.49; the existing adapter path uses MuJoCo 3.12.0.
+
+
 日常啟動與查看指令：[START_HERE.md](START_HERE.md)（繁體中文速查表）。
 
 PX4 v1.17.0 migration implementation and actual simulation results:
@@ -13,27 +61,26 @@ evaluation and complete image-guided missions. The revised R&D migration is comp
 [closeout evidence and limits](docs/PX4_MIGRATION_CLOSEOUT.md) and
 [supported PX4 workflow](docs/PX4_SIMULATION.md) describe the daily entry.
 
-[Green-center AXMODEL replay](docs/PX4_GREEN_REPLAY.md) uses the upstream C++
-green-center primitives and the supplied compiled model on recorded-state RGB
-images. This is an offline research entry; continuous detection is not qualified.
+[Historical MaixCAM2 / AXMODEL replay](docs/PX4_GREEN_REPLAY.md) preserves the
+earlier compiled-model experiment and its failures. The nested MaixCAM2 source,
+MaixCDK tools, AXMODEL models and later author updates are historical material
+(2026-11-23), not a current development or waiting dependency. In the integration
+checkout, active vision belongs to [RK3576 Tracking](../rm27_tracking_rk3576/README.md)
+and [Onboard](../../onboard/README.md); those components are not bundled in a
+standalone PX4 clone.
 
-The current Ver2 aircraft is maintained in the separate runtime package
+The Ver2 aircraft used in the SITL baseline is maintained in the separate runtime package
 `rm_mjcf/rm27_drone_mjcf/` from the main project. The PX4 worktree has a
 separate [Ver2 model and short SITL trial record](docs/PX4_VER2_TRIAL.md):
 150 g, approximately 114 × 114 × 45 mm, with allocator geometry read from
 the compiled model. That short synthetic-EV trial does not transfer the older
 full-mission evidence to Ver2.
-Vision/VIO hardware research continues externally in `shiuhou/rm27_slam`.
+Continuous VIO research belongs to `rm27_vio`; map recovery research belongs to `rm27_slam`.
 
-RoboMaster 2027 simulation and research workspace. The current priority is one
-vehicle repeatedly completing dock → blue base armor impact → recovery → assigned
-dock slot round trips. Quantity expands only after single-vehicle acceptance;
-see [the milestone gates](docs/MILESTONES.md). The green light above
-the armor is the 520 nm dart-guidance lamp used as a localization marker. The
-research mission includes stabilizing after a potentially greater-than-10 m/s
-armor-normal impact component and returning to dock; this value comes from the
-RMUC 2026 42 mm detection rule, while the final RM2027 aerial-robot damage
-threshold remains unknown. Interception is a later milestone.
+The historical RoboMaster simulation baseline covers departure, plate contact,
+recovery and return to the assigned dock slot. The current mission studies visual
+plate localization and controlled contact at a prescribed attitude, followed by
+separation and recovery. The green light is a localization landmark.
 
 The root project owns integration and experiment configuration; existing
 simulator and upstream repositories remain independently versioned. Read the
@@ -101,26 +148,89 @@ clock domain, order and receipt simulation time. Duplicates do not refresh
 accepted state; a reversed source timestamp requires Runtime reconstruction.
 Source-to-receipt age is not inferred across unverified clock domains.
 
-Build the transport wheel from this repository using the same Python environment as Sim:
+Run from this repository using the same Python environment as Sim:
 
 ```bash
-python -m pip wheel . --no-deps --no-build-isolation --wheel-dir artifacts/px4-sitl-wheel
-python -m pip install --no-deps artifacts/px4-sitl-wheel/rm27_px4_sitl-0.1.0-py3-none-any.whl
-PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python -m pytest -q tests/test_px4_backend.py tests/test_px4_flow.py
+python -m pip wheel . --no-deps --no-build-isolation \
+  --wheel-dir artifacts/px4-sitl-package-new
+python -m pip install --no-deps \
+  artifacts/px4-sitl-package-new/rm27_px4_sitl-0.1.0-py3-none-any.whl
 ```
 
-Dependencies are MuJoCo, NumPy, SciPy and pymavlink 2.4.49; the build needs
-setuptools and wheel. Always supply an explicit `source=` path to a clean,
-built PX4 v1.17.0 checkout at `d6f12ad1c4f70ad3230afd7d86e971421e02fef4`.
-Installing this Python package does not compile or flash firmware.
+Runtime dependencies are MuJoCo, NumPy, SciPy and pymavlink 2.4.49; building
+the wheel also needs setuptools and wheel. The checked host environment uses
+Python 3.12.3, MuJoCo 3.12.0 and NumPy 2.5.1. Always supply an explicit
+`source=` path to a clean PX4 v1.17.0 checkout at
+`d6f12ad1c4f70ad3230afd7d86e971421e02fef4`; its
+`build/px4_sitl_default/bin/px4` and runtime `etc/` must already exist.
+With the pinned checkout and its build dependencies/submodules prepared,
+configure it first, then build only the firmware executable. Use the same
+activated Python environment as above:
+
+```bash
+PX4_SOURCE="$PWD/artifacts/deps/PX4-Autopilot"
+PX4_BUILD="$PX4_SOURCE/build/px4_sitl_default"
+cmake -S "$PX4_SOURCE" -B "$PX4_BUILD" -G Ninja \
+  -DCONFIG=px4_sitl_default -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+  -DPYTHON_EXECUTABLE="$(command -v python)"
+cmake --build "$PX4_BUILD" --target px4 --parallel 4
+```
+
+This explicit target avoids the unrelated Gazebo OpticalFlow external fetch
+encountered by the default ALL target. Fresh CMake configuration was checked
+in a new temporary build directory; the `px4` target was actually compiled in
+the runtime build directory above. An already configured checkout can use
+only the final build command.
+Each Runtime owns a local process and loopback-only connections, parameters,
+logs and cleanup. Its diagnostic profile receives simulated IMU/barometer,
+truth-derived odometry and scene-ray range. The Sim fixed-hover run uses the
+existing `ekf` profile with synthetic external odometry and barometer fusion
+disabled; this is truth-aided SITL, not camera navigation or aircraft qualification.
+
+Checked locally on 2026-11-02 (America/New_York): firmware build **PASS**,
+wheel/import/profile/sensor checks **PASS**, and 17 selected generic backend,
+sensor-clock and flow tests **PASS** (three other cases deselected).
+Evidence is in `artifacts/px4-restore-20261102/build.json` and
+`artifacts/px4-sitl-package/verification.json`. The built firmware SHA-256 is
+`6dd3602f0f57355688f255c9fc0458fc35504f562e0e9bbf2cd4f8db2b76fdf8`;
+the checked wheel SHA-256 is
+`8cc88f30fdfbf0b274cd2c223aca648ee279d8ce9c5b899e1abb908be78ea8cc`.
+The [Sim repository](../rm_uav_mujoco/README.md) separately verified actual
+2027-field fixed takeoff, continuous 5.004 s hover, normal LAND and automatic
+disarm with this binary. Its `artifacts/sitl-camera-003/summary.json` is PASS;
+467 passive RGB frames passed shared replay, with no image input to control.
+All 73 expected parameters matched before arming; ULog confirms external
+position/velocity/yaw fusion and normal landing disarm. This does not qualify
+VIO, visual guidance, hardware or a complete field mission. No Git publication.
+
+The updated local wheel checked on 2026-11-03 has SHA-256
+`d4b1477090778242230f1455c27bc3e2b06746e5b4acc0d64edcb126e55d1951`.
+Installed runtime bytes match source, packaged base profiles are unchanged, and
+38 backend, timestamp-ordering and flow regression tests pass. Verification is
+in `artifacts/px4-sitl-ev-height-profile/verification.json`; reproduce the source
+checks without launching firmware:
+
+```bash
+PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python -m pytest \
+  tests/test_px4_backend.py tests/test_px4_odometry_clocks.py \
+  tests/test_px4_flow.py -q
+```
 
 ## Current integration
+
+The inventory and mission commands in this section describe the retained PX4
+prototype and its historical180g/150g plants. The current shared aircraft is
+ASM2 v1.0.0 /142g; its separate noncontact PC first-flight integration is owned
+by Sim and the parent onboard mission, with an explicit selected model/profile.
+See the [Sim entry](../rm27_sim/README.md#local-first-flight-integration) and
+[onboard usage](../../onboard/README.md#pc-asm2-光流測距首飛驗證). Those results do
+not replace this component's pinned prototype configuration or qualify hardware.
 
 - `configs/scene.json`: field revision, named H platform, dock placement and
   sequential mission contract.
 - `configs/drone.json`: user-reported 1103 9600KV, 2-inch props, approximately
   180 g; provisional 120 × 120 mm envelope. Unmeasured dynamics are labeled.
-- `configs/real_hardware.json`: current MicoAir flight controller, selected PX4 v1.17.0
+- `configs/real_hardware.json`: historical MicoAir flight controller and PX4 v1.17.0
   firmware and sensor inventory, with unresolved installation/log fields left explicit.
 - `rm27/`: CAD audit, dock conversion, scene composition, preview and single-vehicle flight gate.
 - `tests/`: dock geometry, four-vehicle settling, isolated flight-interface,
@@ -139,7 +249,7 @@ flights. [Calibration workflow](docs/CALIBRATION_WORKFLOW.md) provides explicit
 simulation dynamics profiles, read-only DataFlash intake and contact probes.
 The [staging-route experiment](docs/CORRIDOR_REPORT.md) now reaches a point
 in front of the base and returns to the dock using truth-assisted SITL guidance.
-It does not include armor impact or visual navigation.
+This run ends without plate contact and uses truth-assisted guidance.
 
 ```bash
 python -m pip install -r requirements-integration.txt -r requirements-px4.txt
@@ -179,7 +289,7 @@ unreviewed geometry changes rather than silently reusing obsolete colliders.
 | `rm27/simulation/legacy/mujoco_uav` | Standalone M0–M4 vehicle/control experiments, source-only |
 | `research/astra` | Independent observation-only terminal-guidance research |
 | `rm27/perception/` | Unified sensing layer: visual SLAM/localization, camera calibration, target recognition, guidance and simulator producers |
-| `rm27/perception/vision/` | M3C/OS04A10 camera/SLAM work and device-side MaixCAM2 green-light and armor recognition |
+| `rm27/perception/vision/` | Historical M3C/OS04A10 / MaixCAM2 source, calibration, replay and experiment evidence |
 | `docs/MIGRATION_PROVENANCE.md` | Source commits and migration records for code now under `rm27/` |
 | `rm27/experiments/legacy_sitl` | Historical standalone SITL mission scripts; current root missions live under `rm27/` |
 
@@ -239,7 +349,8 @@ OPENBLAS_NUM_THREADS=1 /home/shiuhou/venvs/mujoco/bin/python -m rm27.experiments
 ```
 
 The second command plays the actual recorded full-field mission. It does not
-start a new closed-loop flight. [EGL motion GIF](artifacts/phase3-render-01/maneuver.gif).
+start a new closed-loop flight. The historical EGL motion GIF is recorded as
+`artifacts/phase3-render-01/maneuver.gif`; it is not bundled in this checkout.
 
 ### Hybrid policy Phase 4: actual firmware integration
 
@@ -263,4 +374,33 @@ A paired commitment guard avoids 12 uncertain attempts but sacrifices task
 availability and cannot detect an unreported localization bias. Relative frame
 alignment and persistent velocity/tilt errors matter more than position RMSE alone.
 The combined-error validation passes 16/16 under its explicit simulation inputs.
-Root tests: 104 passed. [Recorded non-GPS SITL maneuver](artifacts/phase5-render-01/maneuver.gif).
+Root tests: 104 passed in that historical batch. The recorded non-GPS SITL
+maneuver is identified by `artifacts/phase5-render-01/maneuver.gif`, which is
+not bundled in this checkout.
+
+
+## Shared real-camera test videos
+
+[Shared video catalog](data/shared_vision/README.md) provides four user-supplied
+real drone-camera MP4 fixtures, hashes, reported capture settings, decoding checks
+and replay instructions. `data/shared_vision/` is a relative link to the shared
+RM27 dataset, with one physical copy; videos are local data, not included in a
+standalone clone. Keep derived test outputs separate from these inputs. See the
+catalog for exposure-mapping and synchronized-IMU/timestamp limitations.
+
+## Shared M3C and MaixCAM2 board references
+
+Historical references only; active hardware development targets RK3576.
+
+[Shared board catalog](data/shared_m3c_board/README.md) provides the user-supplied
+M3C/MaixCAM2 schematics and 3D/mechanical files, with a SHA-256 manifest.
+Use `data/shared_m3c_board/raw/` from this checkout; all local aliases share one
+physical collection. Match the document to the actual board revision. Raw files
+are local references supplied separately from Git clones; see the catalog for paths.
+
+## Shared RM27 aircraft model
+
+The current shared simulation aircraft is **ASM2 v1.0.0 (142 g)**.
+For new MuJoCo work, use the **v0.1.0 collision proxy** from the
+[shared aircraft catalog](data/shared_aircraft/README.md).
+Existing experiments retain their pinned model and configuration.
